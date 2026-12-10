@@ -106,6 +106,21 @@ local function macCrashCheck(equipmentSetId)
 end
 
 local equipmentSetGUIDs = {}
+
+-- True when both maps hold the same GUIDs in the same sets.
+local function sameEquipmentSetGUIDs(a, b)
+    for guid, sets in pairs(a) do
+        local other = b[guid]
+        if not other or #other ~= #sets then return false end
+        for i, setId in ipairs(sets) do
+            if other[i] ~= setId then return false end
+        end
+    end
+    for guid in pairs(b) do
+        if not a[guid] then return false end
+    end
+    return true
+end
 function Functions:GetEquipmentSetsForGUID(itemGUID)
     return equipmentSetGUIDs[itemGUID]
 end
@@ -231,13 +246,16 @@ local function updateEquipmentSetGUIDs(finalAttempt)
         return false
     end
 
+    local changed = not sameEquipmentSetGUIDs(equipmentSetGUIDs, updatedGUIDs)
     equipmentSetGUIDs = updatedGUIDs
     firstScanCompleted = not pending
     if pending then
         debugp("Equipment set retry limit reached; applying available data")
     end
-    debugp("Equipment set changed, clearing cache")
-    Addon:ClearItemResultCache()
+    if changed then
+        debugp("Equipment set changed, clearing cache")
+        Addon:ClearItemResultCache()
+    end
     return not pending, hasEquipmentSets
 end
 
@@ -312,10 +330,11 @@ local function refreshEquipmentSetGUIDs()
     end
 end
 
-local function firstEquipmentSetUpdate()
-    if firstScanCompleted or firstBagUpdateSeen then return end
+-- Bags load one at a time at login, and GetItemLocations omits set items in
+-- bags that have not loaded yet, so rescan after every batch of bag updates
+-- rather than only the first.
+local function bagUpdateEquipmentSetScan()
     firstBagUpdateSeen = true
-    debugp("BAG_UPDATE_DELAYED triggered the initial equipment set scan")
     refreshEquipmentSetGUIDs()
 end
 
@@ -390,7 +409,7 @@ function Functions:OnInitialize()
         Addon:RegisterEvent("BANKFRAME_CLOSED", refreshEquipmentSetGUIDs)
 
         -- Wait for bag updates to settle before the initial scan.
-        Addon:RegisterEvent("BAG_UPDATE_DELAYED", firstEquipmentSetUpdate)
+        Addon:RegisterEvent("BAG_UPDATE_DELAYED", bagUpdateEquipmentSetScan)
     end
 end
 
